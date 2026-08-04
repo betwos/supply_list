@@ -1,0 +1,12 @@
+.env
+.env.local
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.log
+
+# local scratch output
+supplies.json
+aisles.json
+store_page_debug.png

@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: school-supply-search
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # Threads, not just workers: each request fans out to SerpApi concurrently
+    # and spends its time waiting on the network.
+    startCommand: gunicorn wsgi:app --workers 2 --threads 8 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.4"
+      - key: SERPAPI_KEY
+        sync: false   # set this in the Render dashboard; never commit it
