@@ -11,5 +11,10 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.4"
+      # Both are prompted for in the dashboard; never commit them.
       - key: SERPAPI_KEY
-        sync: false   # set this in the Render dashboard; never commit it
+        sync: false
+      # Needed by the document-upload button. Leave unset and the app still
+      # runs -- the upload panel simply doesn't appear.
+      - key: GEMINI_API_KEY
+        sync: false

@@ -21,6 +21,10 @@ def create_app() -> Flask:
         os.environ.get("STATIC_MAX_AGE", "0")
     )
 
+    # Reject oversized uploads before the body is read into memory -- a 512 MB
+    # free-tier instance can't afford to buffer whatever someone sends.
+    app.config["MAX_CONTENT_LENGTH"] = config.max_upload_bytes
+
     from .routes import bp
     app.register_blueprint(bp)
     return app

@@ -30,6 +30,27 @@ button.danger { background: transparent; color: #c0392b; border: 1px solid #c039
 button:disabled { opacity: .5; cursor: default; }
 .spinner { opacity: .7; font-size: .9rem; }
 
+/* ---- document upload ---- */
+.drop {
+  border: 2px dashed #c3c8d0; border-radius: 12px; background: Canvas;
+  padding: 14px 16px; margin: 0 0 12px; transition: border-color .15s, background .15s;
+}
+@media (prefers-color-scheme: dark) { .drop { border-color: #333944; } }
+.drop.over { border-color: #0071dc; background: #eef5ff; }
+@media (prefers-color-scheme: dark) { .drop.over { background: #10243a; } }
+.drop .dropmain b { font-size: .95rem; }
+.drop .drophint { font-size: .85rem; opacity: .7; margin-top: 4px; line-height: 1.45; }
+.linkish {
+  font: inherit; background: none; border: 0; padding: 0; color: #0071dc;
+  text-decoration: underline; cursor: pointer; font-weight: 600;
+}
+.upstatus { font-size: .85rem; margin-top: 8px; }
+.upstatus:empty { margin-top: 0; }
+.upstatus .working { opacity: .75; }
+.upstatus .ok { color: #1a9d55; font-weight: 600; }
+.upstatus .err { color: #c0392b; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .upstatus .err { color: #ff9c8f; } }
+
 /* ---- entities home ---- */
 .cards { display: grid; gap: 10px; }
 .card {

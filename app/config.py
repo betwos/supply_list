@@ -47,11 +47,29 @@ class Config:
     # partial results; this is the ceiling per chunk.
     MAX_ITEMS_PER_REQUEST = _int("MAX_ITEMS_PER_REQUEST", 25)
 
+    # --- document extraction (upload + CLI) --------------------------------
+    GEMINI_API_KEY = (os.environ.get("GEMINI_API_KEY")
+                      or os.environ.get("GOOGLE_API_KEY", ""))
+    EXTRACTOR_MODEL = os.environ.get("EXTRACTOR_MODEL", "gemini-2.5-flash")
+
+    # Every upload costs a Gemini call, so bound both size and count. Flask
+    # rejects anything over MAX_CONTENT_LENGTH before we read the body.
+    MAX_UPLOAD_MB = _int("MAX_UPLOAD_MB", 10)
+    MAX_UPLOAD_FILES = _int("MAX_UPLOAD_FILES", 5)
+
     JSON_SORT_KEYS = False
 
     @property
     def search_enabled(self) -> bool:
         return bool(self.SERPAPI_KEY)
+
+    @property
+    def extract_enabled(self) -> bool:
+        return bool(self.GEMINI_API_KEY)
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.MAX_UPLOAD_MB * 1024 * 1024
 
 
 config = Config()

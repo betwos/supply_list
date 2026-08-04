@@ -1,7 +1,10 @@
-# Web app only. The CLI helpers (extractor.py, school_supply.py) have heavy
-# deps of their own -- see requirements-tools.txt. Keeping them out of here
-# keeps the deploy build fast.
+# The deployed web app: price search plus document upload/extraction.
 Flask>=3.0,<4
 serpapi>=0.1.5
 gunicorn>=21.2          # production server on Render
 python-dotenv>=1.0      # reads .env locally; a no-op on Render
+
+# Document extraction. Needed by the upload endpoint as well as extractor.py,
+# so it ships with the app rather than sitting in requirements-tools.txt.
+google-genai>=1.0
+pydantic>=2.0

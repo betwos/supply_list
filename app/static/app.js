@@ -133,6 +133,7 @@ function renderDetail() {
      <input class="nameinput" id="name" value="${esc(e.name)}">
      <p class="sub">One item per line. Add a quantity with <code>x4</code> (e.g. <code>glue sticks x4</code>). Save &amp; find prices, then tick items off as you buy them.</p>
      ${configBanner()}
+     ${uploadBlock()}
      <textarea id="items" placeholder="pencils&#10;wide-ruled notebook&#10;glue sticks x4&#10;backpack">${esc(e.items.map(i => qtyOf(e, i) > 1 ? `${i} x${qtyOf(e, i)}` : i).join("\n"))}</textarea>
      <div class="row">
        <button id="go"${serverCfg.searchConfigured ? "" : " disabled"}>Save &amp; find supplies</button>
@@ -148,11 +149,109 @@ function renderDetail() {
   // when the textarea blurs and the DOM rebuilds underneath the pointer.
   $("#items").onblur = () => { syncItems(); renderDyn(); };
   $("#go").onclick = runSearch;
+  wireUpload();
   $("#del").onclick = () => {
     if (!confirm(`Delete "${e.name}"? This can't be undone.`)) return;
     entities = entities.filter(x => x.id !== e.id); save(); currentId = null; render();
   };
   renderDyn();
+}
+
+/* ---------------- Document upload ----------------
+   Upload the school's supply list (PDF, photo, screenshot) and let Gemini
+   read it. The extracted items land in the textarea rather than being applied
+   straight to the list, so you can fix anything it misread before searching. */
+function uploadBlock() {
+  if (!serverCfg.extractConfigured) return "";
+  const mb = serverCfg.maxUploadMB || 10;
+  const n = serverCfg.maxUploadFiles || 5;
+  return `<div class="drop" id="drop">
+      <input type="file" id="file" multiple hidden
+             accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tif,.tiff,.txt,.md,.csv">
+      <div class="dropmain">
+        <b>&#128196; Upload the school's supply list</b>
+        <div class="drophint">PDF, photo or screenshot — drop it here or
+          <button type="button" class="linkish" id="pick">choose a file</button>.
+          Up to ${n} files, ${mb} MB each. The items appear below for you to check
+          before searching.</div>
+      </div>
+      <div id="upstatus" class="upstatus"></div>
+    </div>`;
+}
+
+function wireUpload() {
+  const drop = document.getElementById("drop");
+  if (!drop) return;
+  const input = $("#file");
+
+  $("#pick").onclick = () => input.click();
+  input.onchange = () => { if (input.files.length) sendFiles(input.files); };
+
+  // Without preventDefault on dragover the browser just navigates to the file.
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => {
+    e.preventDefault(); drop.classList.add("over");
+  }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => {
+    e.preventDefault();
+    if (ev === "dragleave" && drop.contains(e.relatedTarget)) return;
+    drop.classList.remove("over");
+  }));
+  drop.addEventListener("drop", e => {
+    const files = e.dataTransfer && e.dataTransfer.files;
+    if (files && files.length) sendFiles(files);
+  });
+}
+
+async function sendFiles(fileList) {
+  const status = document.getElementById("upstatus");
+  const files = [...fileList];
+  const max = (serverCfg.maxUploadFiles || 5);
+  if (files.length > max) {
+    status.innerHTML = `<span class="err">Too many files — ${max} at a time.</span>`;
+    return;
+  }
+  const limit = (serverCfg.maxUploadMB || 10) * 1024 * 1024;
+  const big = files.find(f => f.size > limit);
+  if (big) {   // check here too, so an oversized file fails instantly
+    status.innerHTML = `<span class="err">${esc(big.name)} is over ${serverCfg.maxUploadMB || 10} MB.</span>`;
+    return;
+  }
+
+  const fd = new FormData();
+  files.forEach(f => fd.append("files", f));
+  status.innerHTML = `<span class="working">Reading ${files.length === 1
+    ? esc(files[0].name) : files.length + " documents"}… this takes a few seconds.</span>`;
+
+  try {
+    const res = await fetch("/api/extract", { method: "POST", body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
+    if (!data.count) {
+      status.innerHTML = `<span class="err">No supply items found in that document.</span>`;
+      return;
+    }
+    fillItems(data.text);
+    status.innerHTML = `<span class="ok">&#10003; Found ${data.count} item${data.count === 1 ? "" : "s"} — check them below, fix anything wrong, then Save &amp; find supplies.</span>`;
+  } catch (err) {
+    status.innerHTML = `<span class="err">${esc(err.message)}</span>`;
+  } finally {
+    $("#file").value = "";   // let the same file be re-picked after a failure
+  }
+}
+
+/* Put extracted lines in the textarea. Appends rather than replaces: an upload
+   on a list you've already typed into shouldn't silently delete your work. */
+function fillItems(text) {
+  const box = $("#items");
+  if (!box) return;
+  const existing = box.value.trim();
+  box.value = existing ? `${existing}\n${text.trim()}` : text.trim();
+  syncItems();     // de-dupes, so uploading twice doesn't double the list
+  const e = cur();
+  box.value = e.items.map(i => qtyOf(e, i) > 1 ? `${i} x${qtyOf(e, i)}` : i).join("\n");
+  renderDyn();
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
 }
 
 /* Banner + route + checklist + completion note — the part that changes as you

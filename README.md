@@ -16,8 +16,9 @@ so it is completely stateless and deploys with zero storage setup.
 app/
   __init__.py     app factory (create_app)
   config.py       all settings; loads .env, real env vars win
-  routes.py       /  /healthz  /api/config  /api/search
+  routes.py       /  /healthz  /api/config  /api/search  /api/extract
   search.py       SerpApi Walmart lookup, run concurrently
+  extract.py      document → items + quantities, via Gemini
   sections.py     item -> store section routing
   templates/index.html
   static/app.js   the whole UI (localStorage-backed)
@@ -25,12 +26,11 @@ app/
 wsgi.py           gunicorn entry point (Render)
 supply.py         local dev server
 render.yaml       Render blueprint
-extractor.py      document → item list (local CLI)
+extractor.py      CLI front end for app/extract.py
 ```
 
-Local-only CLI helpers, not part of the deployed app: `extractor.py` (below)
-and `school_supply.py` (Playwright aisle lookup). Install both with
-`pip install -r requirements-tools.txt`.
+`school_supply.py` (Playwright aisle lookup) is a local-only experiment, not
+part of the deployed app; it needs `pip install -r requirements-tools.txt`.
 
 ## Configuration and secrets
 
@@ -49,7 +49,9 @@ over `.env`, so a deployed key is never shadowed by a stale local file.
 | Variable | Needed by | Default | Purpose |
 | --- | --- | --- | --- |
 | `SERPAPI_KEY` | web app | — | Price search |
-| `GEMINI_API_KEY` | `extractor.py` | — | Reading supply-list documents (local only) |
+| `GEMINI_API_KEY` | upload + CLI | — | Reading supply-list documents |
+| `MAX_UPLOAD_MB` | web app | `10` | Upload size ceiling |
+| `MAX_UPLOAD_FILES` | web app | `5` | Documents per upload |
 | `TOP_N` | web app | `10` | Offers kept per item |
 | `SEARCH_WORKERS` | web app | `8` | Concurrent SerpApi calls per request |
 | `MAX_ITEMS_PER_REQUEST` | web app | `25` | Items per `/api/search` call |
@@ -70,24 +72,36 @@ and a banner explains that price search is off.
 
 ## Extract a list from a document
 
-`extractor.py` turns a school's supply list into item names and quantities,
-using Gemini's native document and vision support — no OCR step.
+Gemini reads the school's supply list — a PDF, a scan, a phone photo of the
+sheet — and turns it into item names and quantities. No OCR step. Accepts PDF,
+PNG, JPEG, WEBP, HEIC/HEIF, GIF, BMP, TIFF, and plain text/markdown/CSV.
+
+**In the app.** Open a list and drop the document on the upload panel (or click
+*choose a file*). The extracted items appear in the "one item per line" box,
+quantities included, where you can correct anything it misread before pressing
+*Save & find supplies*. Uploading onto a list you've already typed into appends
+rather than replaces, and duplicates are dropped.
+
+Several files in one upload are treated as pages of a single list. The panel
+only appears when `GEMINI_API_KEY` is set. Files are held in memory, sent to
+Gemini, and discarded — nothing is written to disk. Defaults: 10 MB and 5 files
+per upload (`MAX_UPLOAD_MB`, `MAX_UPLOAD_FILES`).
+
+**From the terminal.** `extractor.py` does the same thing via the same code:
 
 ```bash
-pip install -r requirements-tools.txt
 python extractor.py "Grade 3 Supply List.pdf"
 python extractor.py page1.jpg page2.jpg     # pages of one list
 python extractor.py list.pdf --grade "3rd"  # one grade out of a multi-grade sheet
 ```
 
-Accepts PDF, PNG, JPEG, WEBP, HEIC/HEIF, GIF, BMP, TIFF, and plain
-text/markdown/CSV. Files over ~18 MB go through the Files API automatically.
-Passing several files treats them as pages of a single list and de-duplicates
-across them.
+It writes `items.txt` (paste into a list — quantities come through as the `x4`
+suffix the textarea parses) and `supplies.json` (structured, with the original
+line for each item).
 
-Writes `items.txt` (paste straight into a list in the web app — quantities come
-through as the `x4` suffix the textarea parses) and `supplies.json` (structured,
-with the original line for each item).
+> Anyone who can reach your deployed URL can spend your Gemini quota by
+> uploading. Keep the URL private, or put the service behind Render's access
+> controls, if that matters to you.
 
 ## Deploy to Render
 
@@ -95,8 +109,10 @@ with the original line for each item).
 2. Render → **New → Blueprint**, point it at the repo. `render.yaml` sets the
    build command, the `gunicorn wsgi:app` start command, and the `/healthz`
    health check.
-3. Add `SERPAPI_KEY` under **Environment** (it's marked `sync: false`, so Render
-   prompts for it rather than reading it from the file).
+3. Add `SERPAPI_KEY` and `GEMINI_API_KEY` under **Environment** (both are
+   marked `sync: false`, so Render prompts for them rather than reading them
+   from the file). Either can be left unset — the corresponding feature just
+   turns itself off.
 
 No disk, no database, and free-tier instances can sleep or restart without
 losing anything — the data is in the browser. First request after a sleep takes
@@ -120,5 +136,7 @@ survive deploys — you only enter them once.
 
 - `GET /` — the app
 - `GET /healthz` — health check
-- `GET /api/config` — whether search is configured, chunk size
+- `GET /api/config` — which features are configured, limits
 - `POST /api/search` — `{"items": ["pencils", "glue sticks"]}` → offers + section per item
+- `POST /api/extract` — multipart `files=` (repeatable), optional `grade=` →
+  `{items: [{item, quantity, raw}], text, count}`

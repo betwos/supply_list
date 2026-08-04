@@ -1,7 +1,6 @@
-# Local-only CLI helpers. Not installed on Render.
-#   extractor.py       -- supply list (PDF/image/text) -> items.txt via Gemini
+# Extra deps for the local-only helper that isn't part of the web app:
 #   school_supply.py   -- Playwright aisle lookup (needs `playwright install chromium`)
+# extractor.py needs nothing beyond requirements.txt -- it shares the
+# extraction code with the app's upload endpoint.
 -r requirements.txt
-google-genai>=1.0
-pydantic>=2.0
 playwright>=1.40
