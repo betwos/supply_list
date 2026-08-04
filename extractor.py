@@ -26,25 +26,39 @@ from pathlib import Path
 
 from app.config import config
 from app.extract import (ExtractError, ExtractUnavailable, extract_documents,
-                         mime_for, to_lines)
+                         list_models, mime_for, to_lines)
 
 
 def main():
     ap = argparse.ArgumentParser(
         description="Extract a school supply list (items + quantities) from a "
                     "PDF, image, or text document using Gemini.")
-    ap.add_argument("docs", type=Path, nargs="+",
+    ap.add_argument("docs", type=Path, nargs="*",
                     help="one or more supply-list files (PDF/PNG/JPG/...); "
                          "several are treated as pages of one list")
+    ap.add_argument("--list-models", action="store_true",
+                    help="print the models this API key can use, and exit")
     ap.add_argument("--out", type=Path, default=Path("items.txt"),
                     help="item-per-line file for the web app (default: items.txt)")
     ap.add_argument("--json", dest="json_out", type=Path, default=Path("supplies.json"),
                     help="structured output with quantities (default: supplies.json)")
     ap.add_argument("--grade", help="if the list has multiple grades, pull just this one")
-    ap.add_argument("--model", default=config.EXTRACTOR_MODEL,
-                    help=f"Gemini model (default: {config.EXTRACTOR_MODEL})")
+    ap.add_argument("--model", default=config.EXTRACTOR_MODEL or None,
+                    help="Gemini model (default: try known models, keep the "
+                         "first that answers)")
     ap.add_argument("--api-key", help="Gemini API key (else GEMINI_API_KEY in .env)")
     args = ap.parse_args()
+
+    if args.list_models:
+        try:
+            names = list_models(args.api_key)
+        except (ExtractUnavailable, ExtractError) as e:
+            sys.exit(str(e))
+        print("\n".join(names) if names else "No models available to this key.")
+        return
+
+    if not args.docs:
+        ap.error("give at least one document, or use --list-models")
 
     # Check the inputs before spending an API call, and report every bad path
     # at once rather than one per run.

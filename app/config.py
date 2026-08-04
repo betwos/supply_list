@@ -50,7 +50,10 @@ class Config:
     # --- document extraction (upload + CLI) --------------------------------
     GEMINI_API_KEY = (os.environ.get("GEMINI_API_KEY")
                       or os.environ.get("GOOGLE_API_KEY", ""))
-    EXTRACTOR_MODEL = os.environ.get("EXTRACTOR_MODEL", "gemini-2.5-flash")
+    # Empty means "let app/extract.py pick": model names get retired, so it
+    # tries a list of candidates and keeps whichever answers. Set this only to
+    # pin a specific model.
+    EXTRACTOR_MODEL = os.environ.get("EXTRACTOR_MODEL", "")
 
     # Every upload costs a Gemini call, so bound both size and count. Flask
     # rejects anything over MAX_CONTENT_LENGTH before we read the body.

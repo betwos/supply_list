@@ -56,7 +56,7 @@ over `.env`, so a deployed key is never shadowed by a stale local file.
 | `SEARCH_WORKERS` | web app | `8` | Concurrent SerpApi calls per request |
 | `MAX_ITEMS_PER_REQUEST` | web app | `25` | Items per `/api/search` call |
 | `STATIC_MAX_AGE` | web app | `0` | Static asset cache seconds |
-| `EXTRACTOR_MODEL` | `extractor.py` | `gemini-2.5-flash` | Gemini model |
+| `EXTRACTOR_MODEL` | upload + CLI | auto | Pin a Gemini model (see below) |
 | `PORT` / `HOST` | dev server | `5000` / `127.0.0.1` | Local bind |
 
 ## Run locally
@@ -98,6 +98,16 @@ python extractor.py list.pdf --grade "3rd"  # one grade out of a multi-grade she
 It writes `items.txt` (paste into a list — quantities come through as the `x4`
 suffix the textarea parses) and `supplies.json` (structured, with the original
 line for each item).
+
+**Which model.** Google retires model names — `gemini-2.5-flash` now 404s for
+new keys with "no longer available to new users". So no single name is pinned:
+the app tries `gemini-flash-latest`, then older fallbacks, and remembers
+whichever answers. A 404 rolls to the next candidate instead of failing your
+upload. To pin one, set `EXTRACTOR_MODEL`; to see what your key can use:
+
+```bash
+python extractor.py --list-models
+```
 
 > Anyone who can reach your deployed URL can spend your Gemini quota by
 > uploading. Keep the URL private, or put the service behind Render's access

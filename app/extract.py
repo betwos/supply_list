@@ -50,6 +50,56 @@ MIME_TYPES = {
 SUPPORTED = ", ".join(sorted(MIME_TYPES))
 
 
+# Model names get retired -- "gemini-2.5-flash is no longer available to new
+# users" is a 404, not a config mistake. Rather than pin one name, try these in
+# order and remember whichever answers. The `-latest` aliases track Google's
+# current model, so they should outlive any specific version here.
+MODEL_CANDIDATES = [
+    "gemini-flash-latest",
+    "gemini-2.5-flash",
+    "gemini-flash-lite-latest",
+    "gemini-2.0-flash",
+]
+
+_working_model: str | None = None
+
+
+def _candidates(explicit: str | None = None) -> list[str]:
+    """Model names to try, best first, without duplicates.
+
+    An explicitly requested model (--model, or EXTRACTOR_MODEL) is tried first
+    but is not the only option: if it has been retired, falling back beats
+    failing the upload.
+    """
+    order = [explicit, config.EXTRACTOR_MODEL, _working_model, *MODEL_CANDIDATES]
+    seen, out = set(), []
+    for name in order:
+        if name and name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+def _remember_model(name: str) -> None:
+    """Cache the model that worked, so later calls in this process skip the
+    dead names instead of re-paying the 404 round trip."""
+    global _working_model
+    _working_model = name
+
+
+def list_models(api_key: str | None = None) -> list[str]:
+    """Model names this key may call generateContent on."""
+    client = build_client(api_key)
+    try:
+        return sorted(
+            m.name for m in client.models.list()
+            if "generateContent" in (getattr(m, "supported_actions", None) or [])
+        )
+    except genai_errors.APIError as e:
+        raise ExtractError(
+            f"Could not list models: {getattr(e, 'message', e)}") from e
+
+
 class ExtractUnavailable(RuntimeError):
     """No API key, or the SDK isn't installed."""
 
@@ -175,27 +225,42 @@ def extract_documents(docs: list[tuple[bytes, str]], grade: str | None = None,
         f"in more than one.\n" if len(docs) > 1 else ""
     )
     prompt = PROMPT.format(multi_clause=multi_clause, grade_clause=grade_clause)
+    contents = [*(_part(client, data, name) for data, name in docs), prompt]
+    gen_config = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema=list[SupplyItem],
+        temperature=0,
+    )
 
-    try:
-        resp = client.models.generate_content(
-            model=model or config.EXTRACTOR_MODEL,
-            contents=[*(_part(client, data, name) for data, name in docs), prompt],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=list[SupplyItem],
-                temperature=0,
-            ),
+    tried = []
+    for candidate in _candidates(model):
+        tried.append(candidate)
+        try:
+            resp = client.models.generate_content(
+                model=candidate, contents=contents, config=gen_config)
+        except genai_errors.APIError as e:
+            code = getattr(e, "code", None)
+            # 404 means that model name is gone or not available to this key.
+            # Retired names are the one failure we can recover from ourselves,
+            # so try the next candidate instead of failing the upload.
+            if code == 404:
+                continue
+            msg = getattr(e, "message", str(e))
+            if code == 403:
+                msg += (" -- enable the Gemini API for this key's project at "
+                        "https://aistudio.google.com/apikey")
+            elif code == 429:
+                msg += " -- rate limit or quota exhausted; wait and retry"
+            raise ExtractError(f"Gemini API error {code or ''}: {msg}") from e
+        else:
+            _remember_model(candidate)
+            break
+    else:
+        raise ExtractError(
+            "No usable Gemini model. Tried: " + ", ".join(tried) +
+            ". Set EXTRACTOR_MODEL to a model your key can use -- see them "
+            "with `python extractor.py --list-models`."
         )
-    except genai_errors.APIError as e:
-        # The causes are almost always account-side, so say which one.
-        code = getattr(e, "code", None)
-        msg = getattr(e, "message", str(e))
-        if code == 403:
-            msg += (" -- enable the Gemini API for this key's project at "
-                    "https://aistudio.google.com/apikey")
-        elif code == 429:
-            msg += " -- rate limit or quota exhausted; wait and retry"
-        raise ExtractError(f"Gemini API error {code or ''}: {msg}") from e
 
     items = resp.parsed
     if items is None:
