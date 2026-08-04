@@ -1,14 +1,28 @@
 """Environment-driven configuration.
 
-Everything the app needs comes from environment variables, so the same code
-runs unchanged on a laptop and on Render. Import is cheap -- no filesystem or
-network work here, which keeps startup fast on a cold free-tier dyno.
+Settings come from the environment. Locally that environment is populated from
+a `.env` file at the repo root (gitignored); on Render the dashboard injects
+the real variables and no `.env` exists. Real environment variables always win
+-- `load_dotenv` does not override what is already set -- so a key set in the
+Render dashboard is never shadowed by a stale local file.
 
 There is no database: every list lives in the browser's localStorage, so the
 server is stateless and any number of instances can serve any request.
 """
 
 import os
+from pathlib import Path
+
+# Optional dependency, so a bare `pip install flask serpapi` still runs -- it
+# just won't read .env.
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    def load_dotenv(*_args, **_kwargs):
+        return False
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
 
 
 def _int(name: str, default: int) -> int:

@@ -4,8 +4,11 @@ The app itself now lives in the `app/` package (see app/__init__.py). This is
 kept so the documented command still works:
 
     pip install -r requirements.txt
-    export SERPAPI_KEY=...        # PowerShell: $env:SERPAPI_KEY="..."
+    cp .env.example .env          # then put SERPAPI_KEY in it
     python supply.py              # then open http://127.0.0.1:5000
+
+Keys are read from .env (see app/config.py); a real environment variable
+overrides it.
 
 In production the entry point is `wsgi.py` (gunicorn on Render).
 """

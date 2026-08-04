@@ -1,6 +1,7 @@
-# Web app only. The CLI helpers (pdf_extractor.py, school_supply.py) have
-# heavy deps of their own -- see requirements-tools.txt. Keeping them out of
-# here keeps the deploy build fast.
+# Web app only. The CLI helpers (extractor.py, school_supply.py) have heavy
+# deps of their own -- see requirements-tools.txt. Keeping them out of here
+# keeps the deploy build fast.
 Flask>=3.0,<4
 serpapi>=0.1.5
 gunicorn>=21.2          # production server on Render
+python-dotenv>=1.0      # reads .env locally; a no-op on Render

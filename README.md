@@ -15,7 +15,7 @@ so it is completely stateless and deploys with zero storage setup.
 ```
 app/
   __init__.py     app factory (create_app)
-  config.py       all settings, read from environment variables
+  config.py       all settings; loads .env, real env vars win
   routes.py       /  /healthz  /api/config  /api/search
   search.py       SerpApi Walmart lookup, run concurrently
   sections.py     item -> store section routing
@@ -25,24 +25,69 @@ app/
 wsgi.py           gunicorn entry point (Render)
 supply.py         local dev server
 render.yaml       Render blueprint
+extractor.py      document → item list (local CLI)
 ```
 
-Local-only CLI helpers, not part of the deployed app:
-`pdf_extractor.py` (PDF supply list → `items.txt`, via Gemini) and
-`school_supply.py` (Playwright aisle lookup). Install them with
+Local-only CLI helpers, not part of the deployed app: `extractor.py` (below)
+and `school_supply.py` (Playwright aisle lookup). Install both with
 `pip install -r requirements-tools.txt`.
+
+## Configuration and secrets
+
+All keys and tunables come from the environment. Locally that's a `.env` file
+at the repo root, loaded automatically at startup:
+
+```bash
+cp .env.example .env          # then fill in your keys
+```
+
+`.env` is gitignored and must stay that way. `.env.example` **is** committed,
+so it only ever holds empty placeholders. On Render there is no `.env` — set
+the variables in the dashboard. Real environment variables take precedence
+over `.env`, so a deployed key is never shadowed by a stale local file.
+
+| Variable | Needed by | Default | Purpose |
+| --- | --- | --- | --- |
+| `SERPAPI_KEY` | web app | — | Price search |
+| `GEMINI_API_KEY` | `extractor.py` | — | Reading supply-list documents (local only) |
+| `TOP_N` | web app | `10` | Offers kept per item |
+| `SEARCH_WORKERS` | web app | `8` | Concurrent SerpApi calls per request |
+| `MAX_ITEMS_PER_REQUEST` | web app | `25` | Items per `/api/search` call |
+| `STATIC_MAX_AGE` | web app | `0` | Static asset cache seconds |
+| `EXTRACTOR_MODEL` | `extractor.py` | `gemini-2.5-flash` | Gemini model |
+| `PORT` / `HOST` | dev server | `5000` / `127.0.0.1` | Local bind |
 
 ## Run locally
 
 ```bash
 pip install -r requirements.txt
 cp .env.example .env          # then put your SerpApi key in it
-export SERPAPI_KEY=...        # PowerShell: $env:SERPAPI_KEY="..."
 python supply.py              # http://127.0.0.1:5000
 ```
 
 Without `SERPAPI_KEY` the app still runs — you can build and check off lists,
 and a banner explains that price search is off.
+
+## Extract a list from a document
+
+`extractor.py` turns a school's supply list into item names and quantities,
+using Gemini's native document and vision support — no OCR step.
+
+```bash
+pip install -r requirements-tools.txt
+python extractor.py "Grade 3 Supply List.pdf"
+python extractor.py page1.jpg page2.jpg     # pages of one list
+python extractor.py list.pdf --grade "3rd"  # one grade out of a multi-grade sheet
+```
+
+Accepts PDF, PNG, JPEG, WEBP, HEIC/HEIF, GIF, BMP, TIFF, and plain
+text/markdown/CSV. Files over ~18 MB go through the Files API automatically.
+Passing several files treats them as pages of a single list and de-duplicates
+across them.
+
+Writes `items.txt` (paste straight into a list in the web app — quantities come
+through as the `x4` suffix the textarea parses) and `supplies.json` (structured,
+with the original line for each item).
 
 ## Deploy to Render
 
@@ -67,16 +112,9 @@ Service**:
 The threads matter: each request fans out to SerpApi concurrently and spends
 its time waiting on the network.
 
-## Configuration
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `SERPAPI_KEY` | — | Required for price search |
-| `TOP_N` | `10` | Offers kept per item |
-| `SEARCH_WORKERS` | `8` | Concurrent SerpApi calls per request |
-| `MAX_ITEMS_PER_REQUEST` | `25` | Items per `/api/search` call |
-| `STATIC_MAX_AGE` | `0` | Static asset cache seconds |
-| `PORT` / `HOST` | `5000` / `127.0.0.1` | Local dev server |
+Pushing to `main` triggers a redeploy automatically (Render's auto-deploy is on
+by default for blueprint services). Environment variables set in the dashboard
+survive deploys — you only enter them once.
 
 ## Endpoints
 

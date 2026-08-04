@@ -1,5 +1,5 @@
 # Local-only CLI helpers. Not installed on Render.
-#   pdf_extractor.py   -- PDF supply list -> items.txt via Gemini
+#   extractor.py       -- supply list (PDF/image/text) -> items.txt via Gemini
 #   school_supply.py   -- Playwright aisle lookup (needs `playwright install chromium`)
 -r requirements.txt
 google-genai>=1.0
